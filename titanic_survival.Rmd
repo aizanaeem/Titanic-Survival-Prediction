@@ -1,0 +1,392 @@
+---
+title: "EAS-508 Project 2: Titanic Survival"
+author: "Aiza Naeem, Nuzhat Khan and Purigi Subramanyam Sai Kumar"
+date: "11/22/2026"
+output:
+  pdf_document:
+    latex_engine: xelatex
+---
+
+
+## Step 1: Load and look at the data
+
+```{r}
+titanic <- read.csv("Titanic-Dataset.csv")
+# how many rows and columns are in the dataset
+dim(titanic)
+# looking at the first 10 passengers
+head(titanic,10)
+# what type each column is
+str(titanic)
+# how many died (0) and survived (1)
+table(titanic$Survived)
+# count the empty (NA) spots in each column
+colSums(is.na(titanic))
+# count blank "" spots in each column
+colSums(titanic == "", na.rm = TRUE)
+```
+
+```{r}
+# The dataset contains 891 passengers and 12 columns.
+# Out of these, 549 passengers did not survive, while 342 survived.
+# This means that around 38% of the passengers survived. There are also
+# some missing values in the dataset, mainly in Age (177), Cabin (687),
+# and Embarked (2). We will handle these missing values in Step 2.
+```
+
+
+## Step 2: Clean the data
+
+```{r}
+# throwing away the columns that we are not going to use 
+titanic <- subset(titanic, select = -c(PassengerId, Name, Ticket, Cabin))
+# find the middle age 
+median(titanic$Age, na.rm = TRUE)
+titanic$Age[is.na(titanic$Age)] <- median(titanic$Age, na.rm = TRUE)
+table(titanic$Embarked)
+# puting "S" in the 2 blank Embarked spots
+titanic$Embarked[titanic$Embarked == ""] <- "S"
+titanic$Survived <- factor(titanic$Survived)
+titanic$Pclass   <- factor(titanic$Pclass)
+titanic$Sex      <- factor(titanic$Sex)
+titanic$Embarked <- factor(titanic$Embarked)
+str(titanic)
+colSums(is.na(titanic))
+table(titanic$Embarked)
+```
+
+```{r}
+# We removed PassengerId, Name, Ticket, and Cabin because
+# they are not useful for predicting survival. Cabin also had too many
+# missing values (about 77%). For the missing data, we replaced the 177
+# missing ages with the median age of 28 and filled the 2 missing Embarked
+# values with "S", which was the most common port. We also changed
+# Survived, Pclass, Sex, and Embarked into factors so R treats them as
+# categories. After cleaning, the dataset has 891 passengers, 8 columns,
+# and no missing values.
+```
+
+
+## Step 3: Explore the data
+
+```{r}
+# survival by sex
+table(titanic$Sex, titanic$Survived)
+prop.table(table(titanic$Sex, titanic$Survived), 1)
+# survival by ticket class
+table(titanic$Pclass, titanic$Survived)
+prop.table(table(titanic$Pclass, titanic$Survived), 1)
+# survival by port
+prop.table(table(titanic$Embarked, titanic$Survived), 1)
+```
+
+```{r, fig.width = 10, fig.height = 4}
+par(mfrow = c(1, 3))
+# bar plot: survivors by sex 
+barplot(table(titanic$Survived, titanic$Sex), beside = TRUE,
+        col = c("tomato", "seagreen"), legend = c("Died", "Survived"),
+        args.legend = list(x = "topleft"), main = "Survival by sex")
+# bar plot: survivors by class
+barplot(table(titanic$Survived, titanic$Pclass), beside = TRUE,
+        col = c("tomato", "seagreen"), names.arg = c("1st", "2nd", "3rd"),
+        main = "Survival by class")
+# box plot: age of people who died vs survived
+boxplot(Age ~ Survived, data = titanic, col = c("tomato", "seagreen"),
+        names = c("Died", "Survived"), main = "Age by survival")
+```
+
+```{r}
+# Sex shows the clearest difference in survival. About 74% of
+# women survived compared to only 19% of men, which reflects the "women and
+# children first" policy. Passenger class also played an important role:
+# 63% of 1st-class passengers survived, compared to 47% in 2nd class and
+# only 24% in 3rd class. Passengers who boarded at Cherbourg (C) had a higher
+# survival rate (55%), possibly because more 1st-class passengers boarded
+# there. The age box plots look quite similar, suggesting that age alone
+# may not be a strong predictor of survival. However, it could still be
+# useful when combined with other factors like sex and passenger class.
+```
+
+
+## Step 4: Set up 10-fold cross-validation
+
+```{r}
+# fix the random numbers so we get the same folds every time
+set.seed(1)
+# number of passengers
+n <- nrow(titanic)
+# give every passenger a fold number from 1 to 10, in random order
+folds <- sample(rep(1:10, length.out = n))
+# how many passengers are in each fold
+table(folds)
+mean(titanic$Survived != "0")
+```
+
+```{r}
+# We randomly divided the 891 passengers into 10 groups,
+# with 89 or 90 passengers in each group. We used the same groups for
+# all models to make sure the comparison was fair. As a baseline, if
+# we predict that everyone died, we would make a mistake 38.4% of the
+# time. So, a good model should have a cross-validation error lower
+# than 0.384.
+```
+
+
+## Step 5: Logistic regression
+
+```{r}
+# starting with empty box
+log.pred <- rep(NA, n)
+for (k in 1:10) {
+# train on every fold except fold k
+  train <- folds != k
+# fit logistic regression on the training part
+  log.fit <- glm(Survived ~ ., data = titanic[train, ], family = binomial)
+# chance of surviving for the passengers in fold k
+  log.prob <- predict(log.fit, newdata = titanic[!train, ], type = "response")
+# more than 50% chance 
+  log.pred[!train] <- ifelse(log.prob > 0.5, "1", "0")}
+table(Predicted = log.pred, Actual = titanic$Survived)
+log.error <- mean(log.pred != titanic$Survived)
+log.error
+```
+
+```{r}
+# one model on all the data so we can read the coefficients
+log.full <- glm(Survived ~ ., data = titanic, family = binomial)
+summary(log.full)
+```
+
+```{r}
+# Logistic regression has a 10-fold CV error of 0.201,
+# meaning it correctly classifies about 80% of passengers. This is much
+# better than the baseline error of 0.384. The model incorrectly predicted
+# that 103 survivors died and that 76 passengers who died had survived.
+# Looking at the full model, sex has the strongest effect on survival.
+# Being male greatly lowers the chances of survival (estimate = -2.72,
+# p < 2e-16). In fact, men's odds of survival are about 15 times lower
+# than women's. Passenger class also makes a difference. Passengers in
+# 2nd class and especially 3rd class had lower odds of survival compared
+# to those in 1st class. Age and the number of siblings or spouses on board
+# also had negative effects on survival. In other words, older passengers
+# and those with more siblings or spouses were less likely to survive.
+# Parch, Fare, and Embarked were not statistically significant predictors
+# because their p-values were greater than 0.05.
+```
+
+
+## Step 6: Classification tree
+
+```{r, fig.width = 12, fig.height = 7}
+library(tree)
+# grow a tree on all the data
+tree.full <- tree(Survived ~ ., data = titanic)
+summary(tree.full)
+# draw the tree
+plot(tree.full)
+text(tree.full, pretty = 0, cex = 0.8)
+```
+
+```{r}
+# cross-validation to find the best tree size
+set.seed(1)
+cv.titanic <- cv.tree(tree.full, FUN = prune.misclass)
+cv.titanic
+# plot: number of leaves vs number of mistakes
+plot(cv.titanic$size, cv.titanic$dev, type = "b",
+     xlab = "Tree size (number of leaves)", ylab = "CV misclassifications")
+# smallest tree that has the fewest mistakes
+best.size <- min(cv.titanic$size[cv.titanic$dev == min(cv.titanic$dev)])
+best.size
+```
+
+```{r, fig.width = 10, fig.height = 6}
+# cut the tree down to the best size and draw it (pruning)
+tree.pruned <- prune.misclass(tree.full, best = best.size)
+plot(tree.pruned)
+text(tree.pruned, pretty = 0, cex = 0.9)
+```
+
+```{r}
+# empty boxes for guesses from the full tree and the pruned tree
+tree.pred  <- rep(NA, n)
+prune.pred <- rep(NA, n)
+for (k in 1:10) {
+# train on every fold except fold k
+  train <- folds != k
+# grow a tree on the training part
+  fit <- tree(Survived ~ ., data = titanic[train, ])
+# guesses from the full tree
+  tree.pred[!train] <- as.character(predict(fit, titanic[!train, ], type = "class"))
+# prune it to the best size
+  leaves <- sum(fit$frame$var == "<leaf>")
+  pfit <- prune.misclass(fit, best = min(best.size, leaves))
+# guesses from the pruned tree
+  prune.pred[!train] <- as.character(predict(pfit, titanic[!train, ], type = "class"))}
+# CV error of the full tree
+tree.error <- mean(tree.pred != titanic$Survived)
+tree.error
+# CV error of the pruned tree
+prune.error <- mean(prune.pred != titanic$Survived)
+prune.error
+table(Predicted = prune.pred, Actual = titanic$Survived)
+```
+
+```{r}
+# The full decision tree has 9 leaves and uses only Sex,
+# Pclass, Fare, Age, and SibSp. Parch and Embarked were not used by the
+# model. Its training error is 0.170. The first split is based on Sex,
+# showing that it is the most important predictor, just like we saw in
+# logistic regression. For women, the next split is based on passenger
+# class, since women in 3rd class had lower survival rates. For men, the
+# next split is based on age, with younger boys having a better chance
+# of survival.
+# When we used cv.tree, trees with 9, 8, and 6 leaves all had the same
+# number of mistakes (162). We chose the 6-leaf tree because it is the
+# smallest and simplest option. Using our 10 folds, the full tree had a
+# CV error of 0.180, while the pruned tree had an error of 0.181. These
+# results are almost identical, meaning the smaller tree performs just
+# as well as the full tree while being easier to understand. Both trees
+# also performed better than logistic regression, which had a CV error
+# of 0.201.
+```
+
+
+## Step 7: Random forest
+
+```{r}
+library(randomForest)
+# empty box for the forest's guesses
+rf.pred <- rep(NA, n)
+# fix the random numbers so the forest is the same every time
+set.seed(1)
+for (k in 1:10) {
+  # train on every fold except fold k
+  train <- folds != k
+  # grow 500 trees, each split looks at 2 random predictors
+  rf.fit <- randomForest(Survived ~ ., data = titanic[train, ],
+                         ntree = 500, mtry = 2)
+  rf.pred[!train] <- as.character(predict(rf.fit, titanic[!train, ]))}
+# CV error of the random forest
+rf.error <- mean(rf.pred != titanic$Survived)
+rf.error
+table(Predicted = rf.pred, Actual = titanic$Survived)
+```
+
+```{r}
+set.seed(1)
+rf.full <- randomForest(Survived ~ ., data = titanic, ntree = 500,
+                        mtry = 2, importance = TRUE)
+rf.full
+importance(rf.full)
+varImpPlot(rf.full, main = "Variable importance (random forest)")
+```
+
+```{r}
+# The random forest (500 trees, mtry = 2) has a 10-fold
+# CV error of 0.159, meaning it correctly classifies about 84% of
+# passengers. So far, this is our best-performing model. It does better
+# than the pruned decision tree (0.181) and logistic regression (0.201).
+# The random forest combines 500 trees and averages their predictions.
+# This helps reduce the variance and makes the model more reliable than
+# using just one tree. Its OOB error is 16.6%, which is very close to
+# the CV error, so both methods give similar estimates of prediction
+# performance.
+# The model is especially good at identifying passengers who died,
+# misclassifying only 7.8% of them. However, it has more difficulty
+# identifying survivors, with 30.7% misclassified. Looking at variable
+# importance, Sex is by far the strongest predictor, followed by
+# Pclass, Fare, and Age. SibSp, Parch, and Embarked have the least
+# importance in predicting survival.
+```
+
+
+## Step 8: Support vector machine
+
+```{r, message = FALSE, warning = FALSE}
+library(e1071)
+set.seed(1)
+tune.out <- tune(svm, Survived ~ ., data = titanic, kernel = "radial",
+                 ranges = list(cost = c(0.1, 1, 10, 100),
+                               gamma = c(0.01, 0.1, 0.5, 1)))
+summary(tune.out)
+best.cost  <- tune.out$best.parameters$cost
+best.gamma <- tune.out$best.parameters$gamma
+best.cost
+best.gamma
+```
+
+```{r}
+svm.pred <- rep(NA, n)
+for (k in 1:10) {
+  train <- folds != k
+  svm.fit <- svm(Survived ~ ., data = titanic[train, ], kernel = "radial",
+                 cost = best.cost, gamma = best.gamma)
+  svm.pred[!train] <- as.character(predict(svm.fit, titanic[!train, ]))}
+# CV error of the SVM
+svm.error <- mean(svm.pred != titanic$Survived)
+svm.error
+table(Predicted = svm.pred, Actual = titanic$Survived)
+```
+
+```{r}
+# We used tune() to test 16 different combinations of cost
+# and gamma, using 10-fold cross-validation. The best combination was
+# cost = 10 and gamma = 0.1, with a tuning error of 0.173. When the model
+# was too simple (cost = 0.1, gamma = 0.01), the error was 0.374, which
+# is almost as bad as our baseline. On the other hand, a more flexible
+# model (cost = 100, gamma = 1) had a higher error of 0.224, suggesting
+# that it was overfitting the data.
+# With our 10 folds, the SVM had a CV error of 0.180, meaning it correctly
+# classified about 82% of passengers. It performed better than logistic
+# regression (0.201), about the same as the decision tree (0.181), but
+# not as well as the random forest (0.159). The SVM also had difficulty
+# identifying survivors, incorrectly predicting that 113 survivors died.
+```
+
+
+## Step 9: Comparison of methods
+
+```{r}
+# puting every method and its CV error in one table
+results <- data.frame(
+  Method = c("Baseline (guess everyone died)", "Logistic regression",
+             "Classification tree (pruned, 6 leaves)", "Random forest",
+             "SVM (radial kernel)"),
+  CV.error = c(mean(titanic$Survived != "0"), log.error, prune.error,
+               rf.error, svm.error))
+results$Accuracy <- 1 - results$CV.error
+results$CV.error <- round(results$CV.error, 3)
+results$Accuracy <- round(results$Accuracy, 3)
+results[order(results$CV.error), ]
+```
+
+```{r, fig.width = 9, fig.height = 5}
+# bar chart of the 4 methods 
+errors <- c(log.error, prune.error, rf.error, svm.error)
+names(errors) <- c("Logistic", "Tree", "Random forest", "SVM")
+barplot(errors, col = c("gray70", "gray70", "seagreen", "gray70"),
+        ylim = c(0, 0.4), ylab = "10-fold CV misclassification rate",
+        main = "Comparison of classification methods (Titanic)")
+# dashed line is the baseline error
+abline(h = mean(titanic$Survived != "0"), lty = 2, col = "red")
+```
+
+```{r}
+# The table and bar chart show how all four models performed
+# based on their 10-fold cross-validation error rates. The red dashed line
+# represents the baseline error (0.384). All four models performed much
+# better than the baseline. The random forest had the lowest error (0.159),
+# making it the best-performing model. Next was the SVM (0.180), followed
+# very closely by the pruned decision tree (0.181). Logistic regression
+# had the highest error (0.201) among the four models.
+```
+
+```{r}
+# Conclusion: We chose the random forest as our final model because it
+# had the lowest CV error (0.159) among all four methods, making it the
+# best at predicting passenger survival. Overall, the results show that
+# Sex was the most important factor in survival, followed by Pclass,
+# Fare, and Age. These variables had the strongest influence on whether
+# a passenger survived or not.
+```
